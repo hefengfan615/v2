@@ -1,0 +1,146 @@
+diff --git a/v2rayN/ServiceLib/Global.cs b/v2rayN/ServiceLib/Global.cs
+index 879f34f..4d97cee 100644
+--- a/v2rayN/ServiceLib/Global.cs
++++ b/v2rayN/ServiceLib/Global.cs
+@@ -2,7 +2,7 @@ namespace ServiceLib;
+ 
+ public class Global
+ {
+-    public const string AppName = "v2rayN";
++    public const string AppName = "hefengfan";
+     public const string GithubUrl = "https://github.com";
+     public const string GithubApiUrl = "https://api.github.com/repos";
+     public const string GeoUrl = "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/{0}.dat";
+diff --git a/v2rayN/ServiceLib/Manager/AppManager.cs b/v2rayN/ServiceLib/Manager/AppManager.cs
+index 902e859..8a0b01f 100644
+--- a/v2rayN/ServiceLib/Manager/AppManager.cs
++++ b/v2rayN/ServiceLib/Manager/AppManager.cs
+@@ -111,6 +111,9 @@ public sealed class AppManager
+ 
+         Task.Run(async () => await ConfigTextHandler.MigrateConfigText()).Wait();
+ 
++        // Seed the built-in subscription in the background
++        _ = Task.Run(async () => await PresetSubscriptionManager.EnsureAsync());
++
+         return true;
+     }
+ 
+diff --git a/v2rayN/ServiceLib/Manager/PresetSubscriptionManager.cs b/v2rayN/ServiceLib/Manager/PresetSubscriptionManager.cs
+new file mode 100644
+index 0000000..1d9f530
+--- /dev/null
++++ b/v2rayN/ServiceLib/Manager/PresetSubscriptionManager.cs
+@@ -0,0 +1,60 @@
++namespace ServiceLib.Manager;
++
++/// <summary>
++/// Seeds the built-in subscription on first launch, so no manual import is needed.
++/// </summary>
++public static class PresetSubscriptionManager
++{
++    public const string PresetUrl = "https://a.hff.dpdns.org/sub?token=42794caa33fc89a29c9c9f7f075a94e3";
++    public const string PresetRemarks = "hefengfan";
++
++    private static int _started;
++
++    public static async Task EnsureAsync()
++    {
++        if (Interlocked.Exchange(ref _started, 1) == 1)
++        {
++            return;
++        }
++
++        try
++        {
++            var existing = await FindAsync();
++            if (existing is null)
++            {
++                var subItem = new SubItem
++                {
++                    Remarks = PresetRemarks,
++                    SubItemType = ESubItemType.Subscription,
++                    Url = PresetUrl,
++                    Enabled = true,
++                    AutoUpdateInterval = 1440,
++                };
++                if (await ConfigDbHandler.AddSubItem(subItem) != 0)
++                {
++                    Logging.SaveLog("PresetSubscriptionManager: add subscription failed");
++                    return;
++                }
++                existing = await FindAsync();
++            }
++
++            if (existing is null)
++            {
++                return;
++            }
++
++            var handler = new SubscriptionHandler(ConfigState.Instance.Current, false, (_, _) => Task.CompletedTask);
++            await handler.UpdateProcess(existing.Id);
++        }
++        catch (Exception ex)
++        {
++            Logging.SaveLog("PresetSubscriptionManager", ex);
++        }
++    }
++
++    private static async Task<SubItem?> FindAsync()
++    {
++        var subs = await ConfigDbQuery.SubscriptionSubItems();
++        return subs?.FirstOrDefault(t => PresetUrl.Equals(t.Url, StringComparison.OrdinalIgnoreCase));
++    }
++}
+diff --git a/v2rayN/v2rayN.Windows/Views/MainWindow.xaml b/v2rayN/v2rayN.Windows/Views/MainWindow.xaml
+index c5403e4..29a1305 100644
+--- a/v2rayN/v2rayN.Windows/Views/MainWindow.xaml
++++ b/v2rayN/v2rayN.Windows/Views/MainWindow.xaml
+@@ -1,4 +1,4 @@
+-<base:WindowBase
++﻿<base:WindowBase
+     x:Class="v2rayN.Views.MainWindow"
+     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+@@ -10,7 +10,7 @@
+     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
+     xmlns:view="clr-namespace:v2rayN.Views"
+     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+-    Title="v2rayN"
++    Title="hefengfan"
+     Width="1200"
+     Height="800"
+     MinWidth="800"
+diff --git a/v2rayN/v2rayN.Windows/Views/StatusBarView.xaml b/v2rayN/v2rayN.Windows/Views/StatusBarView.xaml
+index 1b31a1a..79c1a94 100644
+--- a/v2rayN/v2rayN.Windows/Views/StatusBarView.xaml
++++ b/v2rayN/v2rayN.Windows/Views/StatusBarView.xaml
+@@ -1,4 +1,4 @@
+-<reactiveui:ReactiveUserControl
++﻿<reactiveui:ReactiveUserControl
+     x:Class="v2rayN.Views.StatusBarView"
+     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+@@ -107,7 +107,7 @@
+             x:Name="tbNotify"
+             IconSource="/Resources/v2rayN.ico"
+             NoLeftClickDelay="True"
+-            ToolTipText="v2rayN">
++            ToolTipText="hefengfan">
+             <tb:TaskbarIcon.ContextMenu>
+                 <ContextMenu Style="{StaticResource DefContextMenu}">
+                     <MenuItem
+diff --git a/v2rayN/v2rayN.Windows/v2rayN.Windows.csproj b/v2rayN/v2rayN.Windows/v2rayN.Windows.csproj
+index f86f487..71c7778 100644
+--- a/v2rayN/v2rayN.Windows/v2rayN.Windows.csproj
++++ b/v2rayN/v2rayN.Windows/v2rayN.Windows.csproj
+@@ -1,8 +1,8 @@
+-<Project Sdk="Microsoft.NET.Sdk">
++﻿<Project Sdk="Microsoft.NET.Sdk">
+ 
+ 	<PropertyGroup>
+ 		<OutputType>WinExe</OutputType>
+-		<AssemblyName>v2rayN</AssemblyName>
++		<AssemblyName>hefengfan</AssemblyName>
+ 		<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+ 		<GenerateSatelliteAssembliesForCore>true</GenerateSatelliteAssembliesForCore>
+ 		<UseWPF>true</UseWPF>

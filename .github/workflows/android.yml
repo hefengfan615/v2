@@ -1,0 +1,133 @@
+name: build-android
+
+# 构建 hefengfan (Android) —— 基于 2dust/v2rayNG，自动注入订阅 + 自动签名
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "v2rayNG 的 tag / commit（默认 2.4.7）"
+        required: false
+        default: "2.4.7"
+      release_tag:
+        description: "可选：填了就把产物发布成同名 GitHub Release"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "patches/android.patch"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build signed apk
+    runs-on: ubuntu-latest
+    env:
+      SRC: ${{ github.workspace }}/src
+      NDK_VERSION: "30.0.16248370"
+      UPSTREAM_REF: ${{ inputs.ref || '2.4.7' }}
+
+    steps:
+      - name: Checkout v2 repo
+        uses: actions/checkout@v7
+
+      - name: Fetch upstream v2rayNG and apply patch
+        run: |
+          git clone --recurse-submodules --branch "$UPSTREAM_REF" \
+            https://github.com/2dust/v2rayNG.git "$SRC"
+          git -C "$SRC" apply --whitespace=nowarn "$GITHUB_WORKSPACE/patches/android.patch"
+          echo "--- app label ---"
+          grep -n 'name="app_name"' "$SRC/V2rayNG/app/src/main/res/values/strings.xml"
+          echo "--- preset subscription ---"
+          grep -n 'a.hff.dpdns.org' "$SRC/V2rayNG/app/src/main/java/com/v2ray/ang/handler/PresetSubscription.kt"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+
+      - name: Install NDK
+        run: |
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --channel=0 --install "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build libhevtun
+        run: |
+          cd "$SRC"
+          bash compile-hevtun.sh
+          cp -r libs V2rayNG/app
+
+      - name: Download libv2ray core
+        run: |
+          cd "$SRC/AndroidLibXrayLite"
+          TAG=$(git describe --tags --exact-match 2>/dev/null \
+                || git describe --tags --abbrev=0)
+          echo "AndroidLibXrayLite tag: $TAG"
+          mkdir -p ../V2rayNG/app/libs
+          curl -fL --retry 3 -o ../V2rayNG/app/libs/libv2ray.aar \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar"
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.APP_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sign"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sign/hefengfan.jks"
+          test -s "$RUNNER_TEMP/sign/hefengfan.jks"
+
+      - name: Build signed release APK
+        env:
+          STORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.APP_KEYSTORE_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
+        run: |
+          cd "$SRC/V2rayNG"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew assemblePlaystoreRelease -PNDK_VERSION="$NDK_VERSION" \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/sign/hefengfan.jks" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      - name: Collect and verify APKs
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          find "$SRC/V2rayNG/app/build/outputs/apk/playstore/release" -name '*.apk' | while read -r apk; do
+            name=$(basename "$apk" | sed 's/^v2rayNG/hefengfan/')
+            cp "$apk" "$GITHUB_WORKSPACE/out/$name"
+          done
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          for f in "$GITHUB_WORKSPACE"/out/*.apk; do
+            "$APKSIGNER" verify --print-certs "$f" | head -3
+          done
+          ls -lh "$GITHUB_WORKSPACE/out"
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: hefengfan-android
+          path: ${{ github.workspace }}/out/*.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ inputs.release_tag }}" "$GITHUB_WORKSPACE"/out/*.apk \
+            --repo "${{ github.repository }}" \
+            --title "hefengfan Android ${{ inputs.release_tag }}" \
+            --notes "基于 v2rayNG $UPSTREAM_REF 构建，已内置订阅并签名。"

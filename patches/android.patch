@@ -1,0 +1,231 @@
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/AngApplication.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/AngApplication.kt
+index 8bc39b8..d7b8ed8 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/AngApplication.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/AngApplication.kt
+@@ -7,6 +7,7 @@ import androidx.work.WorkManager
+ import com.v2ray.ang.AppConfig.ANG_PACKAGE
+ import com.v2ray.ang.handler.AppLocaleManager
+ import com.v2ray.ang.handler.MmkvManager
++import com.v2ray.ang.handler.PresetSubscription
+ import com.v2ray.ang.handler.SettingsManager
+ import com.v2ray.ang.ui.mobile.compose.ThemeManager
+ 
+@@ -45,6 +46,9 @@ class AngApplication : Application() {
+         // Ensure critical preference defaults are present in MMKV early
+         SettingsManager.initApp(this)
+ 
++        // Seed the built-in subscription before any UI is created
++        PresetSubscription.seed()
++
+         // Initialize theme state from MMKV
+         ThemeManager.refresh()
+     }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/PresetSubscription.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/PresetSubscription.kt
+new file mode 100644
+index 0000000..b8ccff5
+--- /dev/null
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/PresetSubscription.kt
+@@ -0,0 +1,59 @@
++package com.v2ray.ang.handler
++
++import com.v2ray.ang.AppConfig
++import com.v2ray.ang.dto.entities.SubscriptionCache
++import com.v2ray.ang.dto.entities.SubscriptionItem
++import com.v2ray.ang.util.LogUtil
++import com.v2ray.ang.util.Utils
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++
++/**
++ * Seeds the built-in subscription on first launch, so no manual import is needed.
++ */
++object PresetSubscription {
++
++    const val URL = "https://a.hff.dpdns.org/sub?token=42794caa33fc89a29c9c9f7f075a94e3"
++    private const val REMARKS = "hefengfan"
++    private const val SEEDED_KEY = "pref_preset_subscription_seeded"
++
++    fun seed() {
++        try {
++            if (MmkvManager.decodeSettingsBool(SEEDED_KEY, false)) {
++                return
++            }
++            MmkvManager.encodeSettings(SEEDED_KEY, true)
++
++            val existing = MmkvManager.decodeSubscriptions().firstOrNull { it.subscription.url == URL }
++            if (existing == null) {
++                val guid = Utils.getUuid()
++                MmkvManager.encodeSubscription(
++                    guid,
++                    SubscriptionItem(
++                        remarks = REMARKS,
++                        url = URL,
++                        autoUpdate = true,
++                        updateInterval = 1440
++                    )
++                )
++                fetch(guid)
++            } else {
++                fetch(existing.guid)
++            }
++        } catch (e: Exception) {
++            LogUtil.e(AppConfig.TAG, "PresetSubscription: seed failed", e)
++        }
++    }
++
++    private fun fetch(guid: String) {
++        CoroutineScope(Dispatchers.IO).launch {
++            val item = MmkvManager.decodeSubscription(guid) ?: return@launch
++            try {
++                AngConfigManager.updateConfigViaSub(SubscriptionCache(guid, item))
++            } catch (e: Exception) {
++                LogUtil.e(AppConfig.TAG, "PresetSubscription: import failed", e)
++            }
++        }
++    }
++}
+diff --git a/V2rayNG/app/src/main/res/values-ar/strings.xml b/V2rayNG/app/src/main/res/values-ar/strings.xml
+index 11b2ce6..a157c48 100644
+--- a/V2rayNG/app/src/main/res/values-ar/strings.xml
++++ b/V2rayNG/app/src/main/res/values-ar/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">التبديل</string>
+     <string name="app_tile_name">التبديل</string>
+     <string name="app_tile_first_use">أول استخدام لهذه الميزة، يرجى استخدام التطبيق لإضافة خادم</string>
+diff --git a/V2rayNG/app/src/main/res/values-az/strings.xml b/V2rayNG/app/src/main/res/values-az/strings.xml
+index a2e134f..06b8f27 100644
+--- a/V2rayNG/app/src/main/res/values-az/strings.xml
++++ b/V2rayNG/app/src/main/res/values-az/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">Keçid</string>
+     <string name="app_tile_name">Keçid</string>
+     <string name="app_tile_first_use">Bu funksiyanı istifadə etməzdən əvvəl tətbiqə profil əlavə edin.</string>
+diff --git a/V2rayNG/app/src/main/res/values-bn/strings.xml b/V2rayNG/app/src/main/res/values-bn/strings.xml
+index 748c208..691c8bb 100644
+--- a/V2rayNG/app/src/main/res/values-bn/strings.xml
++++ b/V2rayNG/app/src/main/res/values-bn/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">সুইচ</string>
+     <string name="app_tile_name">সুইচ</string>
+     <string name="app_tile_first_use">এই ফিচারটি প্রথম ব্যবহার করা হচ্ছে, সার্ভার যোগ করতে অ্যাপটি ব্যবহার করুন</string>
+diff --git a/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml b/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml
+index c023021..a14aa81 100644
+--- a/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml
++++ b/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">آلشت</string>
+     <string name="app_tile_name">آلشت</string>
+     <string name="app_tile_first_use">سی کرت ٱولی و کار بوردن ای ویژیی، ٱول ز من برنومه ی سرور ازاف کۊنین</string>
+diff --git a/V2rayNG/app/src/main/res/values-fa/strings.xml b/V2rayNG/app/src/main/res/values-fa/strings.xml
+index cdb132b..5237b25 100644
+--- a/V2rayNG/app/src/main/res/values-fa/strings.xml
++++ b/V2rayNG/app/src/main/res/values-fa/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">تعویض</string>
+     <string name="app_tile_name">تعویض</string>
+     <string name="app_tile_first_use">برای اولین استفاده از این قابلیت، لطفاً ابتدا از داخل برنامه یک سرور اضافه کنید</string>
+diff --git a/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml b/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml
+index 7d1ac54..ef70a34 100644
+--- a/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml
++++ b/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">Alternar</string>
+     <string name="app_tile_name">Alternar</string>
+     <string name="app_tile_first_use">Adicione um perfil no app antes de usar este recurso.</string>
+diff --git a/V2rayNG/app/src/main/res/values-pt-rPT/strings.xml b/V2rayNG/app/src/main/res/values-pt-rPT/strings.xml
+index a858e78..4165f42 100644
+--- a/V2rayNG/app/src/main/res/values-pt-rPT/strings.xml
++++ b/V2rayNG/app/src/main/res/values-pt-rPT/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">Alternar</string>
+     <string name="app_tile_name">Alternar</string>
+     <string name="app_tile_first_use">Adicione um perfil na aplicação antes de usar esta funcionalidade.</string>
+diff --git a/V2rayNG/app/src/main/res/values-ru/strings.xml b/V2rayNG/app/src/main/res/values-ru/strings.xml
+index 148d55b..eb08cea 100644
+--- a/V2rayNG/app/src/main/res/values-ru/strings.xml
++++ b/V2rayNG/app/src/main/res/values-ru/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">v2rayNG</string>
+     <string name="app_tile_name">v2rayNG</string>
+     <string name="app_tile_first_use">Добавьте профиль в приложении перед использованием этой функции.</string>
+diff --git a/V2rayNG/app/src/main/res/values-vi/strings.xml b/V2rayNG/app/src/main/res/values-vi/strings.xml
+index da24e92..bfbfe98 100644
+--- a/V2rayNG/app/src/main/res/values-vi/strings.xml
++++ b/V2rayNG/app/src/main/res/values-vi/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">Kết nối ngay</string>
+     <string name="app_tile_name">Kết nối ngay</string>
+     <string name="app_tile_first_use">Vui lòng thêm một cấu hình vào v2rayNG để sử dụng!</string>
+diff --git a/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml b/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml
+index 24911e2..0070a02 100644
+--- a/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml
++++ b/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">开关</string>
+     <string name="app_tile_name">开关</string>
+     <string name="app_tile_first_use">初次使用此功能请先用 APP 添加配置</string>
+diff --git a/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml b/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml
+index 9698d75..8e30f60 100644
+--- a/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml
++++ b/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">開關</string>
+     <string name="app_tile_name">開關</string>
+     <string name="app_tile_first_use">首次使用此功能，請使用此應用程式新增伺服器</string>
+diff --git a/V2rayNG/app/src/main/res/values/strings.xml b/V2rayNG/app/src/main/res/values/strings.xml
+index 6187c63..333d81f 100644
+--- a/V2rayNG/app/src/main/res/values/strings.xml
++++ b/V2rayNG/app/src/main/res/values/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">v2rayNG</string>
++    <string name="app_name" translatable="false">hefengfan</string>
+     <string name="app_widget_name">Switch</string>
+     <string name="app_tile_name">Switch</string>
+     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>

@@ -1,0 +1,107 @@
+name: build-windows
+
+# 构建 hefengfan (Windows) —— 基于 2dust/v2rayN，自动注入订阅 + 自动签名
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "v2rayN 的 tag / commit（默认 8.0.6）"
+        required: false
+        default: "8.0.6"
+      release_tag:
+        description: "可选：填了就把产物发布成同名 GitHub Release"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "patches/windows.patch"
+      - ".github/workflows/windows.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build signed win-x64
+    runs-on: windows-latest
+    env:
+      SRC: ${{ github.workspace }}\src
+      UPSTREAM_REF: ${{ inputs.ref || '8.0.6' }}
+      OUT: ${{ github.workspace }}\out
+
+    steps:
+      - name: Checkout v2 repo
+        uses: actions/checkout@v7
+
+      - name: Fetch upstream v2rayN and apply patch
+        shell: pwsh
+        run: |
+          git clone --branch "$env:UPSTREAM_REF" https://github.com/2dust/v2rayN.git "$env:SRC"
+          git -C "$env:SRC" apply --whitespace=nowarn "$env:GITHUB_WORKSPACE/patches/windows.patch"
+          Select-String -Path "$env:SRC/v2rayN/v2rayN.Windows/v2rayN.Windows.csproj" -Pattern "AssemblyName"
+          Select-String -Path "$env:SRC/v2rayN/ServiceLib/Manager/PresetSubscriptionManager.cs" -Pattern "a.hff.dpdns.org"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish
+        shell: pwsh
+        working-directory: ${{ github.workspace }}\src\v2rayN
+        run: |
+          dotnet publish ./AmazTool/AmazTool.csproj -c Release -r win-x64 `
+            -p:SelfContained=true -p:PublishTrimmed=true -o "$env:OUT"
+          dotnet publish ./v2rayN.Windows/v2rayN.Windows.csproj -c Release -r win-x64 `
+            -p:SelfContained=true -p:EnableWindowsTargeting=true -o "$env:OUT"
+          Get-ChildItem "$env:OUT\*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force
+          Get-ChildItem "$env:OUT" | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Sign executables
+        continue-on-error: true
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:PFX_B64)) {
+            Write-Warning "WINDOWS_PFX_BASE64 未配置，跳过 Windows 签名"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "hefengfan.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found" }
+          Get-ChildItem "$env:OUT\*.exe" | ForEach-Object {
+            & $signtool.FullName sign /fd sha256 /f $pfx /p $env:PFX_PASSWORD `
+              /tr http://timestamp.digicert.com /td sha256 $_.FullName
+          }
+          Get-ChildItem "$env:OUT\*.exe" | ForEach-Object {
+            & $signtool.FullName verify /pa $_.FullName
+          }
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "$env:OUT\*" -DestinationPath "$env:GITHUB_WORKSPACE\hefengfan-win-x64.zip" -Force
+          Get-Item "$env:GITHUB_WORKSPACE\hefengfan-win-x64.zip" | Select-Object Name, Length
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: hefengfan-windows
+          path: ${{ github.workspace }}/hefengfan-win-x64.zip
+          if-no-files-found: error
+
+      - name: Publish release
+        if: ${{ inputs.release_tag != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ inputs.release_tag }}" "$env:GITHUB_WORKSPACE\hefengfan-win-x64.zip" `
+            --repo "${{ github.repository }}" `
+            --title "hefengfan Windows ${{ inputs.release_tag }}" `
+            --notes "基于 v2rayN $env:UPSTREAM_REF 构建，已内置订阅并签名。"
