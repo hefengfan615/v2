@@ -32,10 +32,13 @@
 
 ## 触发构建
 
-- 手动：Actions → `build-android` / `build-windows` → Run workflow；
-  - `ref`：上游 tag，默认 `2.4.7` / `8.0.6`；
-  - `release_tag`：填了会把产物发布成同名 Release（APK / ZIP）。
-- 自动：推送到 `main` 且改动了对应补丁或 workflow 时触发。
+- **一键出包（推荐）**：Actions → `release-all` → Run workflow
+  - `ref_android` / `ref_windows`：上游 tag，默认 `2.4.7` / `8.0.6`；
+  - `release_tag`：Release 标签，留空自动生成 `hefengfan-年月日-时分`；
+  - 跑完后两个平台的产物都会挂到同一个 Release 里，可直接下载。
+- 单独构建：Actions → `build-android` / `build-windows` → Run workflow；
+  - `release_tag`：填了会把本平台产物发布成同名 Release（APK / ZIP）。
+- 自动：推送到 `main` 且改动了对应补丁或 workflow 时触发（只构建，不发 Release）。
 
 产物：
 

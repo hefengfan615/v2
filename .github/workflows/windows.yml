@@ -17,6 +17,18 @@ on:
     paths:
       - "patches/windows.patch"
       - ".github/workflows/windows.yml"
+  workflow_call:
+    inputs:
+      ref:
+        description: "v2rayN 的 tag / commit"
+        required: false
+        type: string
+        default: "8.0.6"
+      release_tag:
+        description: "可选：填了就把产物发布成同名 GitHub Release"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write

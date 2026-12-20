@@ -17,6 +17,18 @@ on:
     paths:
       - "patches/android.patch"
       - ".github/workflows/android.yml"
+  workflow_call:
+    inputs:
+      ref:
+        description: "v2rayNG 的 tag / commit"
+        required: false
+        type: string
+        default: "2.4.7"
+      release_tag:
+        description: "可选：填了就把产物发布成同名 GitHub Release"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
