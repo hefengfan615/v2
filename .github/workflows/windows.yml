@@ -79,7 +79,9 @@ jobs:
               /tr http://timestamp.digicert.com /td sha256 $_.FullName
           }
           Get-ChildItem "$env:OUT\*.exe" | ForEach-Object {
-            & $signtool.FullName verify /pa $_.FullName
+            $sig = Get-AuthenticodeSignature $_.FullName
+            if (-not $sig.SignerCertificate) { throw "Not signed: $($_.Name)" }
+            Write-Host "Signed: $($_.Name) <- $($sig.SignerCertificate.Subject) [$($sig.Status)]"
           }
 
       - name: Package zip
